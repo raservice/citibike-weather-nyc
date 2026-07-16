@@ -1,8 +1,10 @@
-import FilterBar from "../components/filter-bar";
-import Metrics from "../components/metrics";
-import Section from "../components/section";
+"use client";
+
+import Header from "../components/header";
+import DashboardHero from "../components/dashboard-hero";
 import BarGraph from "../components/bar-graph";
 import InsightBanner from "../components/insight-banner";
+import Section from "../components/section";
 
 export default function Dashboard() {
   // Mock data for graph
@@ -17,45 +19,27 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex min-h-screen flex-col bg-transparent text-slate-100">
+      <Header active="dashboard" />
 
-      {/* These are Global Filters */}
-      <FilterBar />
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-12">
+        <DashboardHero />
 
-      {/* Key Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-        <Metrics
-          label="Total Rides"
-          value="124,592"
-          delta="Up by 12% vs last month"
-          deltaColor="text-green-600"
-        />
-        <Metrics
-          label="Avg Duration"
-          value="14.2 min"
-          delta="Down by 4.5 min vs last month"
-          deltaColor="text-red-600"
-        />
-        <Metrics
-          label="Temperature Range"
-          value="58°F - 72°F"
-        />
-      </div>
+        <div className="grid gap-6 xl:grid-cols-[1.5fr_0.9fr]">
+          <Section title="Ridership Volume vs Temperature">
+            <BarGraph
+              data={ridershipData}
+              xKey="day"
+              yKey="rides"
+              barColor="#2563EB"
+            />
+          </Section>
 
-      {/* Ridership vs Temperature */}
-      <Section title="Ridership vs Temperature">
-        <BarGraph
-          data={ridershipData}
-          xKey="day"
-          yKey="rides"
-          barColor="var(--color-primary)"
-        />
-      </Section>
-
-      {/* Ridership Outlook */}
-      <Section title="Ridership Outlook">
-        <InsightBanner text="Expect an 15% increase in ridership as rain subsides by 4 PM EST." />
-      </Section>
+          <Section title="Ridership Outlook">
+            <InsightBanner text="This graph shows that ridership often rises after periods of rain from past data." />
+          </Section>
+        </div>
+      </main>
     </div>
   );
 }

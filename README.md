@@ -1,10 +1,24 @@
 # 5500Group10Project
-Shared repository for group 10's project
 
+This is a shared repository for Group 10's Citi Bike and weather analytics project.
 
-To start UI:
-> cd client
+## Project overview
+This project explores how historical weather conditions relate to Citi Bike ridership, trip duration, and station demand. The web app includes:
+- an overview dashboard for historical ridership and weather trends
+- a trip planner page for historical travel-time analysis
+- a station demand page for historical station-demand analysis
 
-Then:
-npm install 
-npm start
+## Current app structure
+- Client app: client1/
+- Data files: data/
+- Data cleaning notebooks: data_cleaning/
+
+## Run the UI
+From the repo root:
+
+```bash
+cd client1
+npm install
+npm run dev
+```
+Then open http://localhost:3000 in your browser.

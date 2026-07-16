@@ -1,5 +1,4 @@
 import "./globals.css";
-import Link from "next/link";
 
 export const metadata = {
   title: "Citi Bike/Weather Application",
@@ -9,24 +8,9 @@ export const metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>
-        <header
-          style={{
-            padding: "1rem",
-            backgroundColor: "var(--color-primary)",
-            color: "white",
-          }}
-        >
-          <nav style={{ display: "flex", gap: "1rem" }}>
-            <Link href="/dashboard">Dashboard</Link>
-            <Link href="/station-demand">Station Demand</Link>
-            <Link href="/trip-planner">Trip Planner</Link>
-          </nav>
-        </header>
-
-        <main style={{ padding: "1rem" }}>
-          {children}
-        </main>
+      {/* This is the root layout */}
+      <body className="min-h-screen bg-[var(--color-primary)] text-slate-100">
+        <main className="mx-auto max-w-8xl px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </body>
     </html>
   );
