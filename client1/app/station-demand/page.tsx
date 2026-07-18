@@ -73,6 +73,8 @@ function findStationByQuery(query: string) {
   return bestScore > 0 ? bestMatch : null;
 }
 
+export { findStationByQuery };
+
 export function StationForecastPage() {
   const [query, setQuery] = useState("");
   const [forecast, setForecast] = useState<StationForecastData>(DEFAULT_FORECAST);
