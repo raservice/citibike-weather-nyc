@@ -16,7 +16,7 @@ app.get('/station/:station_id', routes.station);
 app.get('/stations/weather_sensitivity', routes.weatherSensitivity);
 app.get('/stations/peak_hours', routes.peakHoursByWeather);
 app.get('/stations/bad_weather_demand', routes.badWeatherDemand);
-app.get('/weather/monthly_summary', routes.montlySummary);
+app.get('/weather/monthly_summary', routes.monthlySummary);
 app.get('/trips/duration_by_temp_band', routes.durationByTempBand);
 app.get('/trips/hourly_pattern', routes.hourlyPattern);
 app.get('/trips/rideable_type_by_weather', routes.rideableTypeByWeather);
