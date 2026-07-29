@@ -22,3 +22,14 @@ npm install
 npm run dev
 ```
 Then open http://localhost:3000 in your browser.
+
+## Run the UI
+From the repo root:
+
+```bash
+cd server
+npm install
+npm start
+```
+The server should be running at http://localhost:8080 in your browser.
+
