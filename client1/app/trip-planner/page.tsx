@@ -1,88 +1,133 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Header from "../components/header";
 import { TripPlannerForm } from "../components/plan-trip";
 import { TravelTimeResult } from "../components/travel-time-result";
-import { NYC_STATIONS, RouteMap } from "../components/map";
+import { RouteMap } from "../components/map";
 import { InsightCallout } from "../components/insight-callout";
-import type { Station, TripEstimate, WeatherCondition } from "../types";
+import { getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
+import { getTripEstimate } from "../lib/server-api";
+import type { TripEstimate } from "../types";
 
-const STATIONS: Station[] = NYC_STATIONS.map((station) => ({
-  id: station.id,
-  name: station.name,
-  lat: station.lat,
-  lng: station.lon,
-}));
-
-const DEFAULT_START_STATION_ID = STATIONS[0]?.id ?? "";
-const DEFAULT_DESTINATION_STATION_ID = STATIONS[1]?.id ?? DEFAULT_START_STATION_ID;
-
-// Bounding box for Manhattan (approx). Used to convert lat/lng -> percent X/Y for SVG map projection.
-const MANHATTAN_BOUNDS = {
-  minLat: 40.700292,
-  maxLat: 40.880066,
-  minLng: -74.018836,
-  maxLng: -73.907000,
+const DEFAULT_ESTIMATE: TripEstimate = {
+  minutes: 0,
+  startStation: "",
+  destinationStation: "",
+  condition: "Clear Sky",
 };
 
-function latLngToPercent(lat?: number, lng?: number) {
-  if (lat === undefined || lng === undefined) return null;
-  const { minLat, maxLat, minLng, maxLng } = MANHATTAN_BOUNDS;
-  const x = ((lng - minLng) / (maxLng - minLng)) * 100;
-  // invert latitude to SVG Y coordinate (top=0)
-  const y = (1 - (lat - minLat) / (maxLat - minLat)) * 100;
-  return { x: Math.max(0, Math.min(100, x)), y: Math.max(0, Math.min(100, y)) };
+function formatDateTimeLocal(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
-function buildRoutePoints(start: Station | undefined, destination: Station | undefined) {
-  if (!start || !destination) return [];
+export default function TripPlannerPage() {
+  const [stations, setStations] = useState<CitiBikeStation[]>([]);
+  const [startStationId, setStartStationId] = useState("");
+  const [destinationStationId, setDestinationStationId] = useState("");
+  const [dateTime, setDateTime] = useState(() => formatDateTimeLocal(new Date()));
+  const [estimate, setEstimate] = useState<TripEstimate>(DEFAULT_ESTIMATE);
+  const [estimateDetails, setEstimateDetails] = useState<{
+    tripCount: number;
+    medianMinutes: number;
+    goodWeatherAvgMinutes: number;
+    badWeatherAvgMinutes: number;
+  } | null>(null);
 
-  // prefer lat/lng projection if available
-  const startPct = latLngToPercent(start.lat, start.lng);
-  const destPct = latLngToPercent(destination.lat, destination.lng);
+  useEffect(() => {
+    let active = true;
 
-  if (startPct && destPct) {
-    return [startPct, { x: startPct.x, y: destPct.y }, destPct];
+    getCitiBikeStations()
+      .then((data) => {
+        if (!active) {
+          return;
+        }
+
+        setStations(data);
+        setStartStationId((current) => current || data[0]?.id || "");
+        setDestinationStationId((current) => current || data[1]?.id || data[0]?.id || "");
+      })
+      .catch(() => {
+        if (active) {
+          setStations([]);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const startStation = useMemo(
+    () => stations.find((station) => station.id === startStationId),
+    [startStationId, stations]
+  );
+
+  const destinationStation = useMemo(
+    () => stations.find((station) => station.id === destinationStationId),
+    [destinationStationId, stations]
+  );
+
+  const stationOptions = useMemo(
+    () => stations.slice().sort((a, b) => a.name.localeCompare(b.name)),
+    [stations]
+  );
+
+  async function handleEstimate() {
+    if (!startStationId || !destinationStationId) {
+      return;
+    }
+
+    const selectedDeparture = new Date(dateTime);
+    const departureHour = Number.isNaN(selectedDeparture.getTime())
+      ? 0
+      : selectedDeparture.getHours();
+
+    try {
+      const result = await getTripEstimate({
+        startStationId,
+        endStationId: destinationStationId,
+        departureHour,
+      });
+
+      const tripCount = Number(result.trip_count) || 0;
+      const avgDurationMinutes = Number(result.avg_duration_minutes) || 0;
+      const goodWeatherAvgMinutes = Number(result.good_weather_avg_minutes) || 0;
+      const badWeatherAvgMinutes = Number(result.bad_weather_avg_minutes) || 0;
+
+      const weatherDelayDelta = badWeatherAvgMinutes - goodWeatherAvgMinutes;
+      const condition =
+        weatherDelayDelta >= 5
+          ? "Heavy Rain"
+          : weatherDelayDelta >= 2
+            ? "Moderate Rain"
+            : weatherDelayDelta > 0
+              ? "Light Rain"
+              : "Clear Sky";
+
+      setEstimate({
+        minutes: avgDurationMinutes,
+        startStation: startStation?.name ?? "",
+        destinationStation: destinationStation?.name ?? "",
+        condition,
+      });
+      setEstimateDetails({
+        tripCount,
+        medianMinutes: Number(result.median_duration_minutes) || 0,
+        goodWeatherAvgMinutes,
+        badWeatherAvgMinutes,
+      });
+    } catch {
+      setEstimate(DEFAULT_ESTIMATE);
+      setEstimateDetails(null);
+    }
   }
-
-  // fallback to explicit x/y
-  return [
-    { x: start.x ?? 10, y: start.y ?? 80 },
-    { x: start.x ?? 10, y: destination.y ?? 20 },
-    { x: destination.x ?? 80, y: destination.y ?? 20 },
-  ];
-}
-
-export function TripPlannerPage() {
-  const [startStationId, setStartStationId] = useState(DEFAULT_START_STATION_ID);
-  const [destinationStationId, setDestinationStationId] = useState(DEFAULT_DESTINATION_STATION_ID);
-  const [dateTime, setDateTime] = useState("2024-11-20T08:00");
-  const [condition, setCondition] = useState<WeatherCondition>("Moderate Rain");
-  const [estimate, setEstimate] = useState<TripEstimate>({
-    minutes: 18,
-    startStation: DEFAULT_START_STATION_ID ? STATIONS.find((station) => station.id === DEFAULT_START_STATION_ID)?.name ?? "" : "",
-    destinationStation: DEFAULT_DESTINATION_STATION_ID ? STATIONS.find((station) => station.id === DEFAULT_DESTINATION_STATION_ID)?.name ?? "" : "",
-    condition,
-  });
-
-  function handleEstimate() {
-    const start = STATIONS.find((s) => s.id === startStationId);
-    const destination = STATIONS.find((s) => s.id === destinationStationId);
-    // Placeholder estimate logic - replace with a real routing/forecast API call.
-    const baseMinutes = 18;
-    const weatherPenalty = condition === "Heavy Rain" ? 9 : condition === "Moderate Rain" ? 6.5 : condition === "Light Rain" ? 3 : 0;
-    setEstimate({
-      minutes: Math.round((baseMinutes + weatherPenalty) * 10) / 10,
-      startStation: start?.name ?? "",
-      destinationStation: destination?.name ?? "",
-      condition,
-    });
-  }
-
-  const startStation = STATIONS.find((station) => station.id === startStationId);
-  const destinationStation = STATIONS.find((station) => station.id === destinationStationId);
-  const routePoints = buildRoutePoints(startStation, destinationStation);
 
   return (
     <div className="flex min-h-screen flex-col bg-transparent text-slate-100">
@@ -92,31 +137,32 @@ export function TripPlannerPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
           <div className="flex flex-col gap-6">
           <TripPlannerForm
-            stations={STATIONS}
+            stations={stationOptions}
             startStationId={startStationId}
             destinationStationId={destinationStationId}
             dateTime={dateTime}
-            condition={condition}
             onStartStationChange={setStartStationId}
             onDestinationStationChange={setDestinationStationId}
             onDateTimeChange={setDateTime}
-            onConditionChange={(value) => setCondition(value)}
             onEstimate={handleEstimate}
           />
 
           <InsightCallout
             title="Recommendation"
-            description={`For the ${startStation?.name ?? estimate.startStation} to ${destinationStation?.name ?? estimate.destinationStation} route, historical Citi Bike data suggests a ${estimate.minutes}minute trip in ${condition.toLowerCase()} conditions. Similar routes have typically seen a 10-20% increase in travel time and heavier station demand at peak departure times, so allow extra buffer for this weather profile.`}
+            description={estimate.minutes > 0
+              ? `For the ${startStation?.name ?? estimate.startStation} to ${destinationStation?.name ?? estimate.destinationStation} route, the live backend estimate is ${estimate.minutes} minutes based on ${estimateDetails?.tripCount ?? 0} matching historical trips near the selected departure hour. The median duration is ${estimateDetails?.medianMinutes?.toFixed(1) ?? "0.0"} minutes, with good-weather trips averaging ${estimateDetails?.goodWeatherAvgMinutes?.toFixed(1) ?? "0.0"} minutes and bad-weather trips averaging ${estimateDetails?.badWeatherAvgMinutes?.toFixed(1) ?? "0.0"} minutes.`
+              : "Choose two stations and estimate a route to pull a live backend prediction from the database."}
           />
         </div>
 
           <div className="flex flex-col gap-6">
             <TravelTimeResult minutes={estimate.minutes} />
             <RouteMap
-              startLabel={estimate.startStation}
-              destinationLabel={estimate.destinationStation}
-              pathPoints={routePoints}
-              note={`Weather: ${condition}`}
+              startLabel={startStation?.name ?? ""}
+              destinationLabel={destinationStation?.name ?? ""}
+              note={startStation && destinationStation
+                ? `Selected route from ${startStation.name} to ${destinationStation.name}`
+                : "Choose two stations to display them on the map"}
             />
           </div>
         </div>
@@ -126,4 +172,3 @@ export function TripPlannerPage() {
   );
 }
 
-export default TripPlannerPage;

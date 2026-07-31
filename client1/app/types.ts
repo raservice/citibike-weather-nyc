@@ -127,3 +127,11 @@ export interface RideableTypeByWeatherRow {
   rideable_type: string;
   total_trips: number;
 }
+
+export interface TripEstimateResponse {
+  trip_count: number;
+  avg_duration_minutes: number;
+  median_duration_minutes: number;
+  good_weather_avg_minutes: number;
+  bad_weather_avg_minutes: number;
+}

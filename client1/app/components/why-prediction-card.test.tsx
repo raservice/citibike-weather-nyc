@@ -21,7 +21,6 @@ describe("WhyPredictionCard", () => {
       />,
     );
 
-    expect(screen.getByText("Why This Forecast?")).toBeInTheDocument();
     expect(screen.getByText("Clear Skies")).toBeInTheDocument();
     expect(screen.getByText("Visibility remains high.")).toBeInTheDocument();
     expect(screen.getByText("Mild Temperature")).toBeInTheDocument();

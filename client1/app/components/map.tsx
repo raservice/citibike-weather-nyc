@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { STATIONS, getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  APIProvider,
+  AdvancedMarker,
+  Map,
+  Pin,
+  useMap,
+} from "@vis.gl/react-google-maps";
+import { MarkerClusterer } from "@googlemaps/markerclusterer";
+import type { Marker } from "@googlemaps/markerclusterer";
+import { getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
 
 type StationPoint = {
   id: string;
@@ -8,89 +19,295 @@ type StationPoint = {
   lon: number;
 };
 
-type RoutePoint = {
-  x: number;
-  y: number;
-};
-
 type RouteMapProps = {
   startLabel: string;
   destinationLabel: string;
-  pathPoints: RoutePoint[];
   note?: string;
 };
 
-export const NYC_STATIONS: StationPoint[] = STATIONS.map((station) => ({
-  id: station.id,
-  name: station.name,
-  lat: station.lat,
-  lon: station.lng,
-}));
+export function getVisiblePois(
+  stations: CitiBikeStation[],
+  startLabel: string,
+  destinationLabel: string
+) {
+  const selectedNames = new Set([startLabel, destinationLabel].filter(Boolean));
 
-function latLngToPercent(lat: number, lng: number) {
-  const minLat = 40.68;
-  const maxLat = 40.88;
-  const minLng = -74.02;
-  const maxLng = -73.90;
+  if (selectedNames.size === 0) {
+    return [];
+  }
 
-  const x = ((lng - minLng) / (maxLng - minLng)) * 100;
-  const y = (1 - (lat - minLat) / (maxLat - minLat)) * 100;
-
-  return {
-    x: Math.max(0, Math.min(100, x)),
-    y: Math.max(0, Math.min(100, y)),
-  };
+  return stations
+    .filter((station) => selectedNames.has(station.name))
+    .map((station) => ({
+      key: station.id,
+      name: station.name,
+      location: { lat: station.lat, lng: station.lng },
+    }));
 }
 
-export function RouteMap({ startLabel, destinationLabel, pathPoints, note }: RouteMapProps) {
+const DEFAULT_CENTER = { lat: 40.741, lng: -73.989 };
+const NYC_BOUNDS = {
+  north: 40.9176,
+  south: 40.4774,
+  east: -73.7004,
+  west: -74.2591,
+};
+
+type Poi = {
+  key: string;
+  name: string;
+  location: { lat: number; lng: number };
+};
+
+type CircleProps = {
+  center: { lat: number; lng: number } | null;
+  radius: number;
+  strokeColor: string;
+  strokeOpacity: number;
+  strokeWeight: number;
+  fillColor: string;
+  fillOpacity: number;
+};
+
+type RoutePolylineProps = {
+  path: Array<{ lat: number; lng: number }>;
+};
+
+function RoutePolyline({ path }: RoutePolylineProps) {
+  const map = useMap();
+  const polylineRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!map) {
+      return;
+    }
+
+    if (!polylineRef.current) {
+      polylineRef.current = new (window as any).google.maps.Polyline({
+        map,
+        strokeColor: "#38bdf8",
+        strokeOpacity: 0.95,
+        strokeWeight: 4,
+      });
+    }
+
+    if (path.length >= 2) {
+      polylineRef.current.setPath(path);
+      polylineRef.current.setMap(map);
+      return;
+    }
+
+    polylineRef.current.setMap(null);
+  }, [map, path]);
+
+  return null;
+}
+
+function Circle({
+  center,
+  radius,
+  strokeColor,
+  strokeOpacity,
+  strokeWeight,
+  fillColor,
+  fillOpacity,
+}: CircleProps) {
+  const map = useMap();
+  const circleRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!map) {
+      return;
+    }
+
+    if (!circleRef.current) {
+      circleRef.current = new (window as any).google.maps.Circle({ map });
+    }
+
+    if (!center) {
+      circleRef.current.setMap(null);
+      return;
+    }
+
+    circleRef.current.setMap(map);
+    circleRef.current.setOptions({
+      center,
+      radius,
+      strokeColor,
+      strokeOpacity,
+      strokeWeight,
+      fillColor,
+      fillOpacity,
+    });
+
+    return () => {
+      circleRef.current?.setMap(null);
+    };
+  }, [center, fillColor, fillOpacity, map, radius, strokeColor, strokeOpacity, strokeWeight]);
+
+  return null;
+}
+
+function StationMarkers({
+  pois,
+  selectedStart,
+  selectedDestination,
+}: {
+  pois: Poi[];
+  selectedStart: string;
+  selectedDestination: string;
+}) {
+  const map = useMap();
+  const [circleCenter, setCircleCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const clusterer = useRef<MarkerClusterer | null>(null);
+  const markersRef = useRef<{ [key: string]: Marker }>({});
+  const markerRefCallbacks = useRef<{ [key: string]: (marker: Marker | null) => void }>({});
+
+  useEffect(() => {
+    if (!map) {
+      return;
+    }
+
+    if (!clusterer.current) {
+      clusterer.current = new MarkerClusterer({ map });
+      const mountedMarkers = Object.values(markersRef.current);
+      if (mountedMarkers.length) {
+        clusterer.current.addMarkers(mountedMarkers);
+      }
+    }
+
+    return () => {
+      clusterer.current?.clearMarkers();
+      clusterer.current = null;
+    };
+  }, [map]);
+
+  const setMarkerRef = useCallback((key: string, marker: Marker | null) => {
+    const existingMarker = markersRef.current[key];
+
+    if (marker) {
+      if (existingMarker === marker) {
+        return;
+      }
+
+      markersRef.current[key] = marker;
+      clusterer.current?.addMarker(marker);
+      return;
+    }
+
+    if (!existingMarker) {
+      return;
+    }
+
+    clusterer.current?.removeMarker(existingMarker);
+    delete markersRef.current[key];
+  }, []);
+
+  const getMarkerRef = useCallback((key: string) => {
+    if (!markerRefCallbacks.current[key]) {
+      markerRefCallbacks.current[key] = (marker: Marker | null) => {
+        setMarkerRef(key, marker);
+      };
+    }
+
+    return markerRefCallbacks.current[key];
+  }, [setMarkerRef]);
+
+  const handleClick = useCallback((ev: any) => {
+    if (!map || !ev.latLng) {
+      return;
+    }
+
+    const center = { lat: ev.latLng.lat(), lng: ev.latLng.lng() };
+    map.panTo(center);
+    setCircleCenter(center);
+  }, [map]);
+
+  return (
+    <>
+      <Circle
+        radius={800}
+        center={circleCenter}
+        strokeColor="#0c4cb3"
+        strokeOpacity={1}
+        strokeWeight={3}
+        fillColor="#3b82f6"
+        fillOpacity={0.3}
+      />
+      {pois.map((poi) => {
+        const isStart = poi.name === selectedStart;
+        const isDestination = poi.name === selectedDestination;
+
+        return (
+          <AdvancedMarker
+            key={poi.key}
+            position={poi.location}
+            ref={getMarkerRef(poi.key)}
+            clickable
+            onClick={handleClick}
+            title={poi.name}
+          >
+            <Pin
+              background={isStart ? "#0EA5E9" : isDestination ? "#22C55E" : "#FBBC04"}
+              glyphColor={isStart || isDestination ? "#ffffff" : "#000000"}
+              borderColor="#111827"
+            />
+          </AdvancedMarker>
+        );
+      })}
+    </>
+  );
+}
+
+export function RouteMap({ startLabel, destinationLabel, note }: RouteMapProps) {
   const [stations, setStations] = useState<CitiBikeStation[]>([]);
 
   useEffect(() => {
     let active = true;
 
-    getCitiBikeStations().then((data) => {
-      if (active) {
-        setStations(data);
-      }
-    });
+    getCitiBikeStations()
+      .then((data) => {
+        if (active) {
+          setStations(data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setStations([]);
+        }
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  const mappedStations = useMemo(
-    () =>
-      stations.map((station) => ({
-        ...station,
-        lon: station.lng,
-      })),
-    [stations]
+  const pois = useMemo(
+    () => getVisiblePois(stations, startLabel, destinationLabel),
+    [destinationLabel, startLabel, stations]
   );
 
-  const routePointsWithCoords = useMemo(() => {
-    if (!mappedStations.length) {
-      return pathPoints;
+  const selectedCenter = useMemo(() => {
+    const selected = stations.find((station) => station.name === startLabel);
+    return selected ? { lat: selected.lat, lng: selected.lng } : DEFAULT_CENTER;
+  }, [startLabel, stations]);
+
+  const routePath = useMemo(() => {
+    const start = stations.find((station) => station.name === startLabel);
+    const destination = stations.find((station) => station.name === destinationLabel);
+
+    if (!start || !destination) {
+      return [] as Array<{ lat: number; lng: number }>;
     }
 
-    return pathPoints.map((point, index) => {
-      if (index === 0) {
-        const station = mappedStations.find((item) => item.name === startLabel);
-        if (station) {
-          return latLngToPercent(station.lat, station.lng);
-        }
-      }
+    return [
+      { lat: start.lat, lng: start.lng },
+      { lat: destination.lat, lng: destination.lng },
+    ];
+  }, [destinationLabel, startLabel, stations]);
 
-      if (index === pathPoints.length - 1) {
-        const station = mappedStations.find((item) => item.name === destinationLabel);
-        if (station) {
-          return latLngToPercent(station.lat, station.lng);
-        }
-      }
-
-      return point;
-    });
-  }, [destinationLabel, mappedStations, pathPoints, startLabel]);
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID;
 
   return (
     <section className="rounded-2xl border border-slate-700 bg-slate-900/70 p-6 shadow-lg">
@@ -103,21 +320,34 @@ export function RouteMap({ startLabel, destinationLabel, pathPoints, note }: Rou
       </div>
 
       <div className="mt-4 h-72 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-        <svg viewBox="0 0 100 100" className="h-full w-full">
-          <line x1="0" y1="100" x2="100" y2="0" stroke="rgba(125,211,252,0.35)" strokeWidth="1" />
-          {routePointsWithCoords.length > 1 ? (
-            <polyline
-              points={routePointsWithCoords.map((point) => `${point.x},${point.y}`).join(" ")}
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          ) : null}
-          {routePointsWithCoords.map((point, index) => (
-            <circle key={`${point.x}-${point.y}-${index}`} cx={point.x} cy={point.y} r="2.2" fill="#f8fafc" />
-          ))}
-        </svg>
+        {!apiKey ? (
+          <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-700 px-4 text-center text-sm text-slate-300">
+            Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to enable the interactive Google Map.
+          </div>
+        ) : (
+          <APIProvider apiKey={apiKey} onLoad={() => console.log("Maps API has loaded.")}>
+            <Map
+              defaultZoom={13}
+              defaultCenter={selectedCenter}
+              mapId={mapId}
+              style={{ width: "100%", height: "100%" }}
+              restriction={{ latLngBounds: NYC_BOUNDS, strictBounds: true }}
+              gestureHandling="greedy"
+              disableDefaultUI={false}
+            >
+              {pois.length ? (
+                <>
+                  <RoutePolyline path={routePath} />
+                  <StationMarkers
+                    pois={pois}
+                    selectedStart={startLabel}
+                    selectedDestination={destinationLabel}
+                  />
+                </>
+              ) : null}
+            </Map>
+          </APIProvider>
+        )}
       </div>
     </section>
   );

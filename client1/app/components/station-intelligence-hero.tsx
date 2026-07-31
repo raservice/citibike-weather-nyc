@@ -34,10 +34,11 @@ export function StationIntelligenceHero({
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             className="flex-1 rounded-xl border border-slate-700 bg-slate-950/80 px-4 py-3 text-sm text-white outline-none ring-0"
+            aria-label="Select station"
           >
             <option value="">Select station</option>
-            {stations.map((stationName) => (
-              <option key={stationName} value={stationName}>
+            {stations.map((stationName, index) => (
+              <option key={`${stationName}-${index}`} value={stationName}>
                 {stationName}
               </option>
             ))}

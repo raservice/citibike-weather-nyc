@@ -1,32 +1,35 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Header from "../components/header";
 import { StationIntelligenceHero } from "../components/station-intelligence-hero";
 import { DemandForecastCard } from "../components/demand-forecast-card";
-import { WhyPredictionCard } from "../components/why-prediction-card";
+import BarGraph from "../components/bar-graph";
+import Section from "../components/section";
 import { NetworkStatusMap } from "../components/network-status-map";
-import { STATIONS } from "../lib/citibike-stations";
-import type { StationForecastData } from "../types";
+import { getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
+import { findStationByQuery } from "./find-station-by-query";
+import {
+  getBadWeatherDemand,
+  getPeakHoursByWeather,
+  getRideableTypeByWeather,
+  getWeatherSensitivity,
+} from "../lib/server-api";
+import type {
+  BadWeatherDemandRow,
+  PeakHourRow,
+  RideableTypeByWeatherRow,
+  StationForecastData,
+  WeatherSensitivityRow,
+} from "../types";
 
 const DEFAULT_FORECAST: StationForecastData = {
-  stationName: "W 21 St & 6 Ave",
-  demandLevel: "HIGH",
-  departuresPerHour: "45+ departures/hr",
-  availability: "Critical",
-  rebalanceStatus: "Required",
-  reasons: [
-    {
-      icon: "Thermometer: ",
-      title: "Mild Temperature (72\u00B0F)",
-      description: "Mockup : Ideal cycling conditions historically increase demand by 28% compared to the daily average.",
-    },
-    {
-      icon: "Weather: ",
-      title: "Clear Skies",
-      description: "Mockup : Visibility remains at 10 miles. Zero precipitation expected during evening rush hours.",
-    }
-  ],
+  stationName: "Select a station to analyze",
+  demandLevel: "--",
+  departuresPerHour: "--",
+  availability: "--",
+  rebalanceStatus: "--",
+  reasons: [],
 };
 
 type NetworkNodeStatus = "optimal" | "watch" | "critical";
@@ -38,64 +41,176 @@ type NetworkNode = {
   y: number;
 };
 
-const NETWORK_NODES: NetworkNode[] = STATIONS.slice(0, 7).map((station, index) => ({
-  name: station.name,
-  status: index === 4 ? "critical" : index === 2 ? "watch" : "optimal",
-  x: [22, 38, 55, 62, 74, 80, 45][index],
-  y: [30, 55, 25, 60, 42, 20, 75][index],
-}));
+const DEFAULT_NETWORK_NODES: NetworkNode[] = [];
 
-function findStationByQuery(query: string) {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return null;
-
-  const exactMatch = STATIONS.find((station) => station.name.toLowerCase() === normalized);
-  if (exactMatch) return exactMatch;
-
-  const containsMatch = STATIONS.find((station) => station.name.toLowerCase().includes(normalized));
-  if (containsMatch) return containsMatch;
-
-  const tokens = normalized.split(/\s+/).filter(Boolean);
-  if (!tokens.length) return null;
-
-  let bestMatch: typeof STATIONS[number] | null = null;
-  let bestScore = -1;
-
-  for (const station of STATIONS) {
-    const nameLower = station.name.toLowerCase();
-    const score = tokens.reduce((count, token) => count + (nameLower.includes(token) ? 1 : 0), 0);
-    if (score > bestScore) {
-      bestScore = score;
-      bestMatch = station;
-    }
-  }
-
-  return bestScore > 0 ? bestMatch : null;
+function normalizeWeatherType(weatherType: string) {
+  if (weatherType === "snow") return "Snow";
+  if (weatherType === "rain") return "Rain";
+  if (weatherType === "cold") return "Cold";
+  if (weatherType === "windy") return "Windy";
+  return "Normal";
 }
 
-export { findStationByQuery };
+function buildNetworkNodesFromSensitivity(rows: WeatherSensitivityRow[]): NetworkNode[] {
+  if (!rows.length) return DEFAULT_NETWORK_NODES;
 
-export function StationForecastPage() {
+  return rows.slice(0, 7).map((row, index) => ({
+    name: row.station_name,
+    status: row.ridership_drop >= 35 ? "critical" : row.ridership_drop >= 20 ? "watch" : "optimal",
+    x: [22, 38, 55, 62, 74, 80, 45][index],
+    y: [30, 55, 25, 60, 42, 20, 75][index],
+  }));
+}
+
+function buildForecast(
+  stationName: string,
+  sensitivityRows: WeatherSensitivityRow[],
+  peakRows: PeakHourRow[]
+): StationForecastData {
+  const stationSensitivity = sensitivityRows.find((row) => row.station_name === stationName);
+  const stationPeakRows = peakRows
+    .filter((row) => row.station_name === stationName)
+    .sort((a, b) => b.departures - a.departures);
+  const topPeak = stationPeakRows[0];
+
+  if (!stationSensitivity && !topPeak) {
+    return { ...DEFAULT_FORECAST, stationName };
+  }
+
+  const ridershipDrop = stationSensitivity?.ridership_drop ?? 0;
+  const demandLevel = ridershipDrop >= 35 ? "HIGH" : ridershipDrop >= 20 ? "MODERATE" : "STABLE";
+  const departuresPerHour = topPeak ? `${topPeak.departures} departures/hr` : "Data unavailable";
+  const availability = ridershipDrop >= 35 ? "Critical" : ridershipDrop >= 20 ? "Tight" : "Stable";
+  const rebalanceStatus = ridershipDrop >= 35 ? "Required" : ridershipDrop >= 20 ? "Recommended" : "Monitor";
+
+  const reasons = [
+    {
+      icon: "Weather:",
+      title: `${normalizeWeatherType(topPeak?.weather_type ?? "normal")} demand pattern`,
+      description: topPeak
+        ? `Peak departures are around ${topPeak.departure_hour}:00 with ${topPeak.departures} rides in that hour.`
+        : "Peak-hour weather data is not currently available for this station.",
+    },
+    {
+      icon: "Trend:",
+      title: "Ridership sensitivity to weather",
+      description: stationSensitivity
+        ? `Average departures drop by ${ridershipDrop.toFixed(2)} from good-weather to bad-weather days.`
+        : "Historical weather sensitivity data is not currently available for this station.",
+    },
+  ];
+
+  return {
+    stationName,
+    demandLevel,
+    departuresPerHour,
+    availability,
+    rebalanceStatus,
+    reasons,
+  };
+}
+
+export default function StationForecastPage() {
   const [query, setQuery] = useState("");
+  const [stations, setStations] = useState<CitiBikeStation[]>([]);
   const [forecast, setForecast] = useState<StationForecastData>(DEFAULT_FORECAST);
+  const [weatherSensitivityRows, setWeatherSensitivityRows] = useState<WeatherSensitivityRow[]>([]);
+  const [peakHourRows, setPeakHourRows] = useState<PeakHourRow[]>([]);
+  const [rideableTypeRows, setRideableTypeRows] = useState<RideableTypeByWeatherRow[]>([]);
+  const [badWeatherDemandRows, setBadWeatherDemandRows] = useState<BadWeatherDemandRow[]>([]);
+  const [networkNodes, setNetworkNodes] = useState<NetworkNode[]>(DEFAULT_NETWORK_NODES);
+
+  useEffect(() => {
+    let isActive = true;
+
+    Promise.all([
+      getCitiBikeStations(),
+      getWeatherSensitivity(),
+      getPeakHoursByWeather(),
+      getRideableTypeByWeather(),
+      getBadWeatherDemand(10),
+    ])
+      .then(([stationRows, sensitivityRows, peakRows, rideableRows, badWeatherRows]) => {
+        if (!isActive) return;
+        setStations(stationRows);
+        setWeatherSensitivityRows(sensitivityRows);
+        setPeakHourRows(peakRows);
+        setRideableTypeRows(rideableRows);
+        setBadWeatherDemandRows(badWeatherRows);
+        setNetworkNodes(buildNetworkNodesFromSensitivity(sensitivityRows));
+      })
+      .catch(() => {
+        if (!isActive) return;
+        setStations([]);
+        setRideableTypeRows([]);
+        setBadWeatherDemandRows([]);
+        setNetworkNodes(DEFAULT_NETWORK_NODES);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setForecast(DEFAULT_FORECAST);
+      return;
+    }
+
+    const match = findStationByQuery(query, stations);
+    const stationName = match?.name ?? query.trim();
+    setForecast(buildForecast(stationName, weatherSensitivityRows, peakHourRows));
+  }, [query, stations, weatherSensitivityRows, peakHourRows]);
 
   function handleAnalyze() {
     if (!query.trim()) return;
 
-    const match = findStationByQuery(query);
+    const match = findStationByQuery(query, stations);
     const stationName = match?.name ?? query.trim();
 
     if (match) {
       setQuery(stationName);
     }
 
-    setForecast({ ...DEFAULT_FORECAST, stationName });
+    setForecast(buildForecast(stationName, weatherSensitivityRows, peakHourRows));
   }
 
   const stationNames = useMemo(
-    () => STATIONS.map((station) => station.name).sort((a, b) => a.localeCompare(b)),
-    []
+    () => stations.map((station) => station.name).sort((a, b) => a.localeCompare(b)),
+    [stations]
   );
+
+  const rideableTypeChartData = useMemo(() => {
+    if (!rideableTypeRows.length) {
+      return [];
+    }
+
+    const totalsByType = rideableTypeRows.reduce<Record<string, number>>((acc, row) => {
+      const type = row.rideable_type;
+      const trips = Number(row.total_trips);
+      acc[type] = (acc[type] ?? 0) + trips;
+      return acc;
+    }, {});
+
+    return Object.entries(totalsByType)
+      .map(([rideableType, totalTrips]) => ({
+        rideableType,
+        totalTrips,
+      }))
+      .sort((a, b) => b.totalTrips - a.totalTrips);
+  }, [rideableTypeRows]);
+
+  const badWeatherDemandChartData = useMemo(() => {
+    return badWeatherDemandRows
+      .slice()
+      .sort((a, b) => Number(b.bad_weather_days_above_average) - Number(a.bad_weather_days_above_average))
+      .slice(0, 10)
+      .map((row) => ({
+        station: row.station_name,
+        badWeatherDays: Number(row.bad_weather_days_above_average),
+      }));
+  }, [badWeatherDemandRows]);
 
   return (
     <div className="flex min-h-screen flex-col bg-transparent text-slate-100">
@@ -118,9 +233,43 @@ export function StationForecastPage() {
               availability={forecast.availability}
               rebalanceStatus={forecast.rebalanceStatus}
             />
-            <NetworkStatusMap nodes={NETWORK_NODES} />
+            <NetworkStatusMap nodes={networkNodes} />
+
+            <Section title="Stations With Above-Normal Demand on Bad-Weather Days">
+              {badWeatherDemandChartData.length ? (
+                <BarGraph
+                  data={badWeatherDemandChartData}
+                  xKey="station"
+                  yKey="badWeatherDays"
+                  barColor="#EF4444"
+                  xAxisLabel="Station"
+                  yAxisLabel="Bad-Weather Days Above Average"
+                  xTickAngle={-20}
+                />
+              ) : (
+                <p className="rounded-xl border border-slate-700 bg-slate-900/60 p-4 text-sm text-slate-300">
+                  No bad-weather-demand data is available from the backend right now.
+                </p>
+              )}
+            </Section>
           </div>
-          <WhyPredictionCard reasons={forecast.reasons} />
+
+          <Section title="Rideable Type Usage Across Weather">
+            {rideableTypeChartData.length ? (
+              <BarGraph
+                data={rideableTypeChartData}
+                xKey="rideableType"
+                yKey="totalTrips"
+                barColor="#22C55E"
+                xAxisLabel="Rideable Type"
+                yAxisLabel="Total Trips"
+              />
+            ) : (
+              <p className="rounded-xl border border-slate-700 bg-slate-900/60 p-4 text-sm text-slate-300">
+                No rideable-type distribution data is available from the backend right now.
+              </p>
+            )}
+          </Section>
         </div>
       </main>
 
@@ -128,4 +277,3 @@ export function StationForecastPage() {
   );
 }
 
-export default StationForecastPage;

@@ -16,11 +16,11 @@ type TripPlannerFormProps = {
   startStationId: string;
   destinationStationId: string;
   dateTime: string;
-  condition: string;
+  condition?: string;
   onStartStationChange: (value: string) => void;
   onDestinationStationChange: (value: string) => void;
   onDateTimeChange: (value: string) => void;
-  onConditionChange: (value: "Clear Sky" | "Light Rain" | "Moderate Rain" | "Heavy Rain" | "Snow") => void;  /* Update with real weather choices */
+  onConditionChange?: (value: "Clear Sky" | "Light Rain" | "Moderate Rain" | "Heavy Rain" | "Snow") => void;
   onEstimate: () => void;
 };
 
@@ -29,7 +29,7 @@ export function TripPlannerForm({
   startStationId,
   destinationStationId,
   dateTime,
-  condition,
+  condition = "Clear Sky",
   onStartStationChange,
   onDestinationStationChange,
   onDateTimeChange,
@@ -84,16 +84,21 @@ export function TripPlannerForm({
           <span className="mb-1 block">Weather Condition</span>
           <select
             value={condition}
-            onChange={(event) => onConditionChange(event.target.value as "Clear Sky" | "Light Rain" | "Moderate Rain" | "Heavy Rain" | "Snow")}
+            onChange={(event) => onConditionChange?.(event.target.value as "Clear Sky" | "Light Rain" | "Moderate Rain" | "Heavy Rain" | "Snow")}
             className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-white"
+            aria-label="Weather Condition"
           >
-            <option value="Clear Sky">Clear Sky</option> /* Hardcoded */
+            <option value="Clear Sky">Clear Sky</option>
             <option value="Light Rain">Light Rain</option>
             <option value="Moderate Rain">Moderate Rain</option>
             <option value="Heavy Rain">Heavy Rain</option>
             <option value="Snow">Snow</option>
           </select>
         </label>
+
+        <p className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-3 text-sm leading-6 text-slate-300">
+          This estimate is pulled from live trip history around your selected departure hour, with weather thresholds applied by the backend.
+        </p>
 
         <button
           onClick={onEstimate}
