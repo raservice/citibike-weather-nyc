@@ -3,7 +3,7 @@
   "rds_port": "5432",
   "rds_user": "cis550_guest",
   "rds_password": "cis550_ta",
-  "rds_db": "database-1",
+  "rds_db": "postgres",
   "server_host": "localhost",
   "server_port": "8080"
 }
