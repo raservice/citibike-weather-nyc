@@ -85,6 +85,8 @@ export interface PeakHourRow {
 }
 
 export interface PopularRouteRow {
+  start_station_id: string;
+  end_station_id: string;
   start_station: string;
   end_station: string;
   trip_count: number;
@@ -100,6 +102,8 @@ export interface RiderBehaviorByWeatherRow {
 }
 
 export interface RouteWeatherImpactRow {
+  start_station_id: string;
+  end_station_id: string;
   start_station: string;
   end_station: string;
   good_weather_trips: number;

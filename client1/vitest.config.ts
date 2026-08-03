@@ -25,7 +25,6 @@ export default defineConfig({
         "app/station-demand/page.tsx",
       ],
       exclude: [
-        "app/components/bar-graph.tsx",
         "app/components/map.tsx",
       ],
     },

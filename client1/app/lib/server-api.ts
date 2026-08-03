@@ -61,8 +61,8 @@ export function getMonthlySummary() {
   return fetchList<MonthlySummaryRow>("/weather/monthly_summary");
 }
 
-export function getRouteWeatherImpact() {
-  return fetchList<RouteWeatherImpactRow>("/routes/weather_impact");
+export function getRouteWeatherImpact(limit?: number) {
+  return fetchList<RouteWeatherImpactRow>("/routes/weather_impact", { limit });
 }
 
 export function getPopularRoutes(limit?: number) {

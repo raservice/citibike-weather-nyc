@@ -7,7 +7,7 @@ import { TravelTimeResult } from "../components/travel-time-result";
 import { RouteMap } from "../components/map";
 import { InsightCallout } from "../components/insight-callout";
 import { getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
-import { getTripEstimate } from "../lib/server-api";
+import { getPopularRoutes, getRouteWeatherImpact } from "../lib/server-api";
 import type { TripEstimate } from "../types";
 
 const DEFAULT_ESTIMATE: TripEstimate = {
@@ -17,21 +17,10 @@ const DEFAULT_ESTIMATE: TripEstimate = {
   condition: "Clear Sky",
 };
 
-function formatDateTimeLocal(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
-}
-
 export default function TripPlannerPage() {
   const [stations, setStations] = useState<CitiBikeStation[]>([]);
   const [startStationId, setStartStationId] = useState("");
   const [destinationStationId, setDestinationStationId] = useState("");
-  const [dateTime, setDateTime] = useState(() => formatDateTimeLocal(new Date()));
   const [estimate, setEstimate] = useState<TripEstimate>(DEFAULT_ESTIMATE);
   const [estimateDetails, setEstimateDetails] = useState<{
     tripCount: number;
@@ -39,6 +28,7 @@ export default function TripPlannerPage() {
     goodWeatherAvgMinutes: number;
     badWeatherAvgMinutes: number;
   } | null>(null);
+  const [noRouteFound, setNoRouteFound] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -79,29 +69,46 @@ export default function TripPlannerPage() {
     [stations]
   );
 
+  useEffect(() => {
+    setNoRouteFound(false);
+  }, [startStationId, destinationStationId]);
+
   async function handleEstimate() {
     if (!startStationId || !destinationStationId) {
       return;
     }
 
-    const selectedDeparture = new Date(dateTime);
-    const departureHour = Number.isNaN(selectedDeparture.getTime())
-      ? 0
-      : selectedDeparture.getHours();
-
     try {
-      const result = await getTripEstimate({
-        startStationId,
-        endStationId: destinationStationId,
-        departureHour,
-      });
+      setNoRouteFound(false);
 
-      const tripCount = Number(result.trip_count) || 0;
-      const avgDurationMinutes = Number(result.avg_duration_minutes) || 0;
-      const goodWeatherAvgMinutes = Number(result.good_weather_avg_minutes) || 0;
-      const badWeatherAvgMinutes = Number(result.bad_weather_avg_minutes) || 0;
+      const [popularRoutes, weatherImpact] = await Promise.all([
+        getPopularRoutes(500),
+        getRouteWeatherImpact(500),
+      ]);
 
+      const routeStats = popularRoutes.find(
+        (r) => r.start_station_id === startStationId && r.end_station_id === destinationStationId
+      );
+      const weatherStats = weatherImpact.find(
+        (r) => r.start_station_id === startStationId && r.end_station_id === destinationStationId
+      );
+
+      if (!routeStats) {
+        setEstimate({
+          ...DEFAULT_ESTIMATE,
+          startStation: startStation?.name ?? "",
+          destinationStation: destinationStation?.name ?? "",
+        });
+        setEstimateDetails(null);
+        setNoRouteFound(true);
+        return;
+      }
+
+      const avgDurationMinutes = Number(routeStats.avg_duration_minutes) || 0;
+      const goodWeatherAvgMinutes = Number(weatherStats?.good_weather_avg_minutes) || 0;
+      const badWeatherAvgMinutes = Number(weatherStats?.bad_weather_avg_minutes) || 0;
       const weatherDelayDelta = badWeatherAvgMinutes - goodWeatherAvgMinutes;
+
       const condition =
         weatherDelayDelta >= 5
           ? "Heavy Rain"
@@ -118,14 +125,16 @@ export default function TripPlannerPage() {
         condition,
       });
       setEstimateDetails({
-        tripCount,
-        medianMinutes: Number(result.median_duration_minutes) || 0,
+        tripCount: Number(routeStats.trip_count) || 0,
+        medianMinutes: Number(routeStats.median_duration_minutes) || 0,
         goodWeatherAvgMinutes,
         badWeatherAvgMinutes,
       });
-    } catch {
+    } catch (error) {
+      console.error("Error estimating trip:", error);
       setEstimate(DEFAULT_ESTIMATE);
       setEstimateDetails(null);
+      setNoRouteFound(false);
     }
   }
 
@@ -136,27 +145,27 @@ export default function TripPlannerPage() {
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-12">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
           <div className="flex flex-col gap-6">
-          <TripPlannerForm
-            stations={stationOptions}
-            startStationId={startStationId}
-            destinationStationId={destinationStationId}
-            dateTime={dateTime}
-            onStartStationChange={setStartStationId}
-            onDestinationStationChange={setDestinationStationId}
-            onDateTimeChange={setDateTime}
-            onEstimate={handleEstimate}
-          />
+            <TripPlannerForm
+              stations={stationOptions}
+              startStationId={startStationId}
+              destinationStationId={destinationStationId}
+              onStartStationChange={setStartStationId}
+              onDestinationStationChange={setDestinationStationId}
+              onEstimate={handleEstimate}
+            />
 
-          <InsightCallout
-            title="Recommendation"
-            description={estimate.minutes > 0
-              ? `For the ${startStation?.name ?? estimate.startStation} to ${destinationStation?.name ?? estimate.destinationStation} route, the live backend estimate is ${estimate.minutes} minutes based on ${estimateDetails?.tripCount ?? 0} matching historical trips near the selected departure hour. The median duration is ${estimateDetails?.medianMinutes?.toFixed(1) ?? "0.0"} minutes, with good-weather trips averaging ${estimateDetails?.goodWeatherAvgMinutes?.toFixed(1) ?? "0.0"} minutes and bad-weather trips averaging ${estimateDetails?.badWeatherAvgMinutes?.toFixed(1) ?? "0.0"} minutes.`
-              : "Choose two stations and estimate a route to pull a live backend prediction from the database."}
-          />
-        </div>
+            <InsightCallout
+              title="Recommendation"
+              description={estimate.minutes > 0
+                ? `For the ${startStation?.name ?? estimate.startStation} → ${destinationStation?.name ?? estimate.destinationStation} route, the historical average is ${estimate.minutes} min across ${estimateDetails?.tripCount?.toLocaleString() ?? 0} trips (median ${estimateDetails?.medianMinutes?.toFixed(1) ?? "0.0"} min). Good-weather avg: ${estimateDetails?.goodWeatherAvgMinutes?.toFixed(1) ?? "—"} min · Bad-weather avg: ${estimateDetails?.badWeatherAvgMinutes?.toFixed(1) ?? "—"} min.`
+                : noRouteFound
+                  ? "This station pair does not have enough historical trips in the current dataset. Try a busier route or a nearby hub station."
+                  : "Choose two stations and click Estimate Trip Time to see historical averages."}
+            />
+          </div>
 
           <div className="flex flex-col gap-6">
-            <TravelTimeResult minutes={estimate.minutes} />
+            <TravelTimeResult minutes={estimate.minutes} noRouteFound={noRouteFound} />
             <RouteMap
               startLabel={startStation?.name ?? ""}
               destinationLabel={destinationStation?.name ?? ""}

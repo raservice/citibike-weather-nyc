@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import StationForecastPage from "./page";
@@ -104,7 +104,28 @@ describe("StationForecastPage", () => {
     await user.selectOptions(screen.getByRole("combobox"), stations[0].name);
     await user.click(screen.getByRole("button", { name: "Analyze" }));
 
-    expect(await screen.findByRole("heading", { name: stations[0].name })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: stations[0].name })).toBeInTheDocument();
+  });
+
+  it("shows placeholder forecast values when the selected station has no matching forecast rows", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createFetchStub({
+        weatherSensitivity: [],
+        peakHours: [],
+      })
+    );
+
+    const user = userEvent.setup();
+
+    render(<StationForecastPage />);
+
+    await screen.findByRole("option", { name: stations[0].name });
+    await user.selectOptions(screen.getByRole("combobox"), stations[0].name);
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: stations[0].name })).toBeInTheDocument();
+    expect(screen.getAllByText("--").length).toBeGreaterThanOrEqual(3);
   });
 
   it("does not change the forecast when analyze is pressed with no selection", async () => {
@@ -183,7 +204,34 @@ describe("StationForecastPage", () => {
     await waitFor(() => {
       expect(screen.getByText("STABLE")).toBeInTheDocument();
     });
-    expect(await screen.findByText(/Stable/i)).toBeInTheDocument();
+
+    const availabilityLabel = screen.getByText("Availability");
+    const availabilityBlock = availabilityLabel.closest("div");
+
+    expect(availabilityBlock).not.toBeNull();
+    expect(within(availabilityBlock as HTMLElement).getByText(/^Stable$/)).toBeInTheDocument();
+  });
+
+  it("shows a stable forecast when only peak-hour data exists", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createFetchStub({
+        weatherSensitivity: [],
+        peakHours: [{ station_name: "Cadman Plaza E & Tillary St", weather_type: "normal", departure_hour: 8, departures: 14 }],
+      })
+    );
+
+    const user = userEvent.setup();
+
+    render(<StationForecastPage />);
+
+    await screen.findByRole("option", { name: stations[0].name });
+    await user.selectOptions(screen.getByRole("combobox"), stations[0].name);
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: stations[0].name })).toBeInTheDocument();
+    expect(screen.getByText("14 departures/hr")).toBeInTheDocument();
+    expect(screen.getByText("STABLE")).toBeInTheDocument();
   });
 
   it("shows fallback messaging when backend requests fail", async () => {

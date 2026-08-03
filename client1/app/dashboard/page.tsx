@@ -145,7 +145,7 @@ export default function Dashboard() {
       tripCount: Number(row.trip_count),
     }));
 
-    return labels.sort((a, b) => b.tripCount - a.tripCount).slice(0, 12);
+    return labels.sort((a, b) => b.tripCount - a.tripCount).slice(0, 8);
   }, [hourlyRows]);
 
   const summary = useMemo(() => {
@@ -265,6 +265,7 @@ export default function Dashboard() {
                 xAxisLabel="Hour + Rider Type"
                 yAxisLabel="Trips"
                 xTickAngle={-20}
+                showBarLabels={false}
               />
             ) : (
               <p className="rounded-xl border border-slate-700 bg-slate-900/60 p-4 text-sm text-slate-300">
