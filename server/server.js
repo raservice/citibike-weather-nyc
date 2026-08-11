@@ -22,6 +22,7 @@ app.get('/trips/hourly_pattern', routes.hourlyPattern);
 app.get('/trips/rideable_type_by_weather', routes.rideableTypeByWeather);
 app.get('/routes/popular', routes.popularRoutes);
 app.get('/routes/weather_impact', routes.routeWeatherImpact);
+app.get('/routes/estimate', routes.routeDetails);
 app.get('/riders/behavior_by_weather', routes.riderBehaviorByWeather);
 app.get('/riders/behaviour_by_weather', routes.riderBehaviorByWeather);
 

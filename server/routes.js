@@ -302,6 +302,8 @@ const popularRoutes = async function(req, res) {
 }
 
 const routeWeatherImpact = async function(req, res) {
+  const limit = req.query.limit || 25;
+
   connection.query(`
     SELECT
       start_station_id,
@@ -315,8 +317,9 @@ const routeWeatherImpact = async function(req, res) {
       pct_duration_increase
     FROM route_weather_impact_mv
     ORDER BY pct_duration_increase DESC NULLS LAST
-    LIMIT 25;
+    LIMIT $1;
   `,
+    [limit],
     (err, data) => {
       if (err) {
         console.log(err);
@@ -347,6 +350,53 @@ const riderBehaviorByWeather = async function(req, res) {
     });
 }
 
+const routeDetails = async function(req, res) {
+  const { start_station_id, end_station_id } = req.query;
+
+  if (!start_station_id || !end_station_id) {
+    res.status(400).json({ error: 'start_station_id and end_station_id are required' });
+    return;
+  }
+
+  connection.query(`
+    WITH route_trips AS (
+      SELECT
+        t.started_at,
+        EXTRACT(epoch FROM t.ended_at - t.started_at) / 60.0 AS duration_minutes
+      FROM trip t
+      WHERE t.start_station_id = $1
+        AND t.end_station_id = $2
+        AND (EXTRACT(epoch FROM t.ended_at - t.started_at) / 60.0) BETWEEN 1 AND 180
+    ),
+    weather_joined AS (
+      SELECT
+        rt.duration_minutes,
+        CASE
+          WHEN w.precipitation > 0.10 OR w.snow > 0 THEN 'bad_weather'
+          ELSE 'good_weather'
+        END AS weather_bucket
+      FROM route_trips rt
+      JOIN daily_weather w ON rt.started_at::date = w.weather_date
+    )
+    SELECT
+      COUNT(*) AS trip_count,
+      ROUND(AVG(duration_minutes)::numeric, 2) AS avg_duration_minutes,
+      ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY duration_minutes)::numeric, 2) AS median_duration_minutes,
+      ROUND(AVG(CASE WHEN weather_bucket = 'good_weather' THEN duration_minutes END)::numeric, 2) AS good_weather_avg_minutes,
+      ROUND(AVG(CASE WHEN weather_bucket = 'bad_weather' THEN duration_minutes END)::numeric, 2) AS bad_weather_avg_minutes
+    FROM weather_joined;
+  `,
+    [start_station_id, end_station_id],
+    (err, data) => {
+      if (err) {
+        console.log(err);
+        res.json({});
+      } else {
+        res.json(data.rows[0] || {});
+      }
+    });
+}
+
 module.exports = {
   author,
   stations,
@@ -360,5 +410,6 @@ module.exports = {
   rideableTypeByWeather,
   popularRoutes,
   routeWeatherImpact,
-  riderBehaviorByWeather
+  riderBehaviorByWeather,
+  routeDetails
 }

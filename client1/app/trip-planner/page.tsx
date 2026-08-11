@@ -7,7 +7,7 @@ import { TravelTimeResult } from "../components/travel-time-result";
 import { RouteMap } from "../components/map";
 import { InsightCallout } from "../components/insight-callout";
 import { getCitiBikeStations, type CitiBikeStation } from "../lib/citibike-stations";
-import { getPopularRoutes, getRouteWeatherImpact } from "../lib/server-api";
+import { getTripEstimate } from "../lib/server-api";
 import type { TripEstimate } from "../types";
 
 const DEFAULT_ESTIMATE: TripEstimate = {
@@ -81,19 +81,12 @@ export default function TripPlannerPage() {
     try {
       setNoRouteFound(false);
 
-      const [popularRoutes, weatherImpact] = await Promise.all([
-        getPopularRoutes(500),
-        getRouteWeatherImpact(500),
-      ]);
+      const result = await getTripEstimate({
+        startStationId,
+        endStationId: destinationStationId,
+      });
 
-      const routeStats = popularRoutes.find(
-        (r) => r.start_station_id === startStationId && r.end_station_id === destinationStationId
-      );
-      const weatherStats = weatherImpact.find(
-        (r) => r.start_station_id === startStationId && r.end_station_id === destinationStationId
-      );
-
-      if (!routeStats) {
+      if (!result.trip_count) {
         setEstimate({
           ...DEFAULT_ESTIMATE,
           startStation: startStation?.name ?? "",
@@ -104,9 +97,9 @@ export default function TripPlannerPage() {
         return;
       }
 
-      const avgDurationMinutes = Number(routeStats.avg_duration_minutes) || 0;
-      const goodWeatherAvgMinutes = Number(weatherStats?.good_weather_avg_minutes) || 0;
-      const badWeatherAvgMinutes = Number(weatherStats?.bad_weather_avg_minutes) || 0;
+      const avgDurationMinutes = result.avg_duration_minutes;
+      const goodWeatherAvgMinutes = result.good_weather_avg_minutes;
+      const badWeatherAvgMinutes = result.bad_weather_avg_minutes;
       const weatherDelayDelta = badWeatherAvgMinutes - goodWeatherAvgMinutes;
 
       const condition =
@@ -125,8 +118,8 @@ export default function TripPlannerPage() {
         condition,
       });
       setEstimateDetails({
-        tripCount: Number(routeStats.trip_count) || 0,
-        medianMinutes: Number(routeStats.median_duration_minutes) || 0,
+        tripCount: result.trip_count,
+        medianMinutes: result.median_duration_minutes,
         goodWeatherAvgMinutes,
         badWeatherAvgMinutes,
       });
