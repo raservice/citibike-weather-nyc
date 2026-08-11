@@ -292,18 +292,40 @@ export function RouteMap({ startLabel, destinationLabel, note }: RouteMapProps) 
     return selected ? { lat: selected.lat, lng: selected.lng } : DEFAULT_CENTER;
   }, [startLabel, stations]);
 
-  const routePath = useMemo(() => {
+  const [routePath, setRoutePath] = useState<Array<{ lat: number; lng: number }>>([]);
+
+  useEffect(() => {
     const start = stations.find((station) => station.name === startLabel);
     const destination = stations.find((station) => station.name === destinationLabel);
 
-    if (!start || !destination) {
-      return [] as Array<{ lat: number; lng: number }>;
+    if (!start || !destination || !(window as any).google) {
+      setRoutePath([]);
+      return;
     }
 
-    return [
-      { lat: start.lat, lng: start.lng },
-      { lat: destination.lat, lng: destination.lng },
-    ];
+    const directionsService = new (window as any).google.maps.DirectionsService();
+
+    directionsService.route(
+      {
+        origin: { lat: start.lat, lng: start.lng },
+        destination: { lat: destination.lat, lng: destination.lng },
+        travelMode: (window as any).google.maps.TravelMode.BICYCLING,
+      },
+      (result: any, status: string) => {
+        if (status === "OK" && result?.routes?.[0]?.overview_path) {
+          const path = result.routes[0].overview_path.map((point: any) => ({
+            lat: point.lat(),
+            lng: point.lng(),
+          }));
+          setRoutePath(path);
+        } else {
+          setRoutePath([
+            { lat: start.lat, lng: start.lng },
+            { lat: destination.lat, lng: destination.lng },
+          ]);
+        }
+      }
+    );
   }, [destinationLabel, startLabel, stations]);
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
